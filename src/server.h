@@ -175,7 +175,7 @@ private:
 
     int         port_;
     Socket      listenSocket_;
-    Epoller     epoller_;
     ThreadPool  pool_;
+    Epoller     epoller_;
     TimerHeap   timer_;
 };

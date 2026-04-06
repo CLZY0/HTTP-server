@@ -1,0 +1,1 @@
+/usr/bin/c++   -Wall -Wextra -g   CMakeFiles/server.dir/src/main_final.cpp.o  -o server  -lpthread 

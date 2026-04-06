@@ -15,16 +15,18 @@
 //   响应体：  Hello, World!
 // ============================================================
 
-class HttpResponse {
+class HttpResponse
+{
 public:
-    HttpResponse(int statusCode, const std::string& body,
-                 const std::string& contentType = "text/html; charset=utf-8",
+    HttpResponse(int statusCode, const std::string &body,
+                 const std::string &contentType = "text/html; charset=utf-8",
                  bool keepAlive = false)
         : statusCode_(statusCode), body_(body),
           contentType_(contentType), keepAlive_(keepAlive) {}
 
     // 把响应对象序列化成字符串，通过 write() 发给客户端
-    std::string toString() const {
+    std::string toString() const
+    {
         std::ostringstream oss;
 
         // 状态行
@@ -32,9 +34,9 @@ public:
             << statusMessage() << "\r\n";
 
         // 响应头
-        oss << "Content-Type: "   << contentType_ << "\r\n";
+        oss << "Content-Type: " << contentType_ << "\r\n";
         oss << "Content-Length: " << body_.size() << "\r\n";
-        oss << "Connection: "     << (keepAlive_ ? "keep-alive" : "close") << "\r\n";
+        oss << "Connection: " << (keepAlive_ ? "keep-alive" : "close") << "\r\n";
 
         // 空行（头部和 body 的分隔符）
         oss << "\r\n";
@@ -47,7 +49,8 @@ public:
 
     // 静态工厂方法：从文件路径构造响应
     // resources/ 目录下存放 HTML/CSS/图片等静态文件
-    static HttpResponse fromFile(const std::string& urlPath, bool keepAlive = false) {
+    static HttpResponse fromFile(const std::string &urlPath, bool keepAlive = false)
+    {
         // URL 路径 → 本地文件路径
         std::string filePath = "resources" + urlPath;
 
@@ -56,7 +59,8 @@ public:
             filePath = "resources/index.html";
 
         std::ifstream file(filePath, std::ios::binary);
-        if (!file.is_open()) {
+        if (!file.is_open())
+        {
             // 文件不存在，返回 404
             std::string body = "<html><body><h1>404 Not Found</h1></body></html>";
             return HttpResponse(404, body, "text/html", keepAlive);
@@ -64,7 +68,7 @@ public:
 
         // 读取文件全部内容
         std::string content((std::istreambuf_iterator<char>(file)),
-                             std::istreambuf_iterator<char>());
+                            std::istreambuf_iterator<char>());
 
         // 根据文件扩展名设置 Content-Type
         std::string contentType = guessContentType(filePath);
@@ -72,7 +76,8 @@ public:
     }
 
 private:
-    std::string statusMessage() const {
+    std::string statusMessage() const
+    {
         static const std::unordered_map<int, std::string> msgs = {
             {200, "OK"},
             {301, "Moved Permanently"},
@@ -85,12 +90,25 @@ private:
         return it != msgs.end() ? it->second : "Unknown";
     }
 
-    static std::string guessContentType(const std::string& path) {
-        if (path.ends_with(".html")) return "text/html; charset=utf-8";
-        if (path.ends_with(".css"))  return "text/css";
-        if (path.ends_with(".js"))   return "application/javascript";
-        if (path.ends_with(".jpg"))  return "image/jpeg";
-        if (path.ends_with(".png"))  return "image/png";
+    // 辅助函数：判断字符串是否以指定后缀结尾
+    static bool ends_with(const std::string &str, const std::string &suffix)
+    {
+        return str.size() >= suffix.size() &&
+               str.compare(str.size() - suffix.size(), suffix.size(), suffix) == 0;
+    }
+
+    static std::string guessContentType(const std::string &path)
+    {
+        if (ends_with(path, ".html"))
+            return "text/html; charset=utf-8";
+        if (ends_with(path, ".css"))
+            return "text/css";
+        if (ends_with(path, ".js"))
+            return "application/javascript";
+        if (ends_with(path, ".jpg"))
+            return "image/jpeg";
+        if (ends_with(path, ".png"))
+            return "image/png";
         return "text/plain";
     }
 
