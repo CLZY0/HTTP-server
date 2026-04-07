@@ -6,6 +6,8 @@
 #include "log.h"
 #include <csignal>
 #include <cstdlib>
+#include <algorithm>
+#include <thread>
 
 // 捕获 Ctrl+C，优雅退出
 void signalHandler(int sig)
@@ -29,7 +31,8 @@ int main(int argc, char *argv[])
     signal(SIGPIPE, SIG_IGN);
 
     int port = 8080;
-    int threadCount = 4;
+    unsigned int hc = std::thread::hardware_concurrency();
+    int threadCount = static_cast<int>(hc == 0 ? 16 : std::max(16u, hc * 2));
 
     // 支持命令行参数：./server 9090 8
     if (argc >= 2)

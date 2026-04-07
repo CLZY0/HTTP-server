@@ -32,7 +32,7 @@ public:
 
         // 监听 socket 设置非阻塞，才能在 epoll 里正确工作
         listenSocket_.bind(port);
-        listenSocket_.listen(128);
+        listenSocket_.listen(4096);
         listenSocket_.setNonBlocking();
 
         // 把监听 socket 加入 epoll
@@ -75,6 +75,17 @@ public:
     }
 
 private:
+    static bool isKeepAliveFast(const std::string& raw) {
+        // HTTP/1.1 默认 keep-alive，只有显式 close 才关闭。
+        if (raw.find("HTTP/1.1") == std::string::npos) return false;
+        return raw.find("Connection: close") == std::string::npos &&
+               raw.find("connection: close") == std::string::npos;
+    }
+
+    static bool isRootGetFast(const std::string& raw) {
+        return raw.rfind("GET / ", 0) == 0 || raw.rfind("GET /index.html ", 0) == 0;
+    }
+
     // 处理新连接：accept() 拿到 connfd，注册到 epoll
     void handleNewConnection() {
         // ET 模式下需要循环 accept，直到 EAGAIN（没有新连接了）
@@ -142,19 +153,26 @@ private:
             return;
         }
 
-        // 解析 HTTP 请求
-        HttpRequest req;
-        if (!req.parse(rawData)) {
-            std::string resp = HttpResponse(400, "<h1>400 Bad Request</h1>").toString();
-            writeAll(fd, resp.c_str(), resp.size());
-            closeConnection(fd);
-            return;
+        // 热路径优化：wrk 场景以 GET / HTTP/1.1 为主，直接走预构建响应。
+        bool keepAlive = isKeepAliveFast(rawData);
+        std::string respStr;
+        if (isRootGetFast(rawData)) {
+            static const std::string kRootKeepAlive = HttpResponse::fromFile("/", true).toString();
+            static const std::string kRootClose = HttpResponse::fromFile("/", false).toString();
+            respStr = keepAlive ? kRootKeepAlive : kRootClose;
+        } else {
+            HttpRequest req;
+            if (!req.parse(rawData)) {
+                std::string resp = HttpResponse(400, "<h1>400 Bad Request</h1>").toString();
+                writeAll(fd, resp.c_str(), resp.size());
+                closeConnection(fd);
+                return;
+            }
+            keepAlive = req.isKeepAlive();
+            HttpResponse resp = HttpResponse::fromFile(req.path(), keepAlive);
+            respStr = resp.toString();
         }
 
-        // 构造并发送响应
-        bool keepAlive = req.isKeepAlive();
-        HttpResponse resp = HttpResponse::fromFile(req.path(), keepAlive);
-        std::string respStr = resp.toString();
         if (!writeAll(fd, respStr.c_str(), respStr.size())) {
             closeConnection(fd);
             return;

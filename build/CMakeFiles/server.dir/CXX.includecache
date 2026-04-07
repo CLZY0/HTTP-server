@@ -67,6 +67,10 @@ csignal
 -
 cstdlib
 -
+algorithm
+-
+thread
+-
 
 /home/s/http-server/src/server.h
 socket.h
