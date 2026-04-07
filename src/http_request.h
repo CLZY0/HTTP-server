@@ -2,6 +2,7 @@
 #include <string>
 #include <unordered_map>
 #include <sstream>
+#include <algorithm>
 
 // ============================================================
 // HttpRequest：解析 HTTP/1.1 请求报文
@@ -94,7 +95,10 @@ public:
     }
 
     bool isKeepAlive() const {
-        return header("Connection") == "keep-alive";
+        // HTTP/1.1 默认 keep-alive，只有显式 close 才关闭。
+        std::string conn = header("connection");
+        if (conn.empty()) return version_ == "HTTP/1.1";
+        return conn != "close";
     }
 
 private:
@@ -111,6 +115,12 @@ private:
         if (pos == std::string::npos) return;
         std::string key   = line.substr(0, pos);
         std::string value = line.substr(pos + 2);
+        std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) {
+            return static_cast<char>(std::tolower(c));
+        });
+        std::transform(value.begin(), value.end(), value.begin(), [](unsigned char c) {
+            return static_cast<char>(std::tolower(c));
+        });
         headers_[key] = value;
     }
 

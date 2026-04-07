@@ -9,6 +9,7 @@
 #include <unistd.h>
 #include <cstring>
 #include <unordered_map>
+#include <sys/socket.h>
 
 // ============================================================
 // Server：整合所有组件的 HTTP 服务器
@@ -23,9 +24,6 @@
 //   Server server(8080, 4);  // 端口8080，4个工作线程
 //   server.run();            // 进入事件循环（阻塞）
 // ============================================================
-
-// 连接超时时间（毫秒）
-static constexpr int TIMEOUT_MS = 30000;  // 30 秒
 
 class Server {
 public:
@@ -51,11 +49,7 @@ public:
         while (true) {
             // epoll_wait 等待事件，超时时间 = 最近一个定时器的剩余时间
             // 这样可以顺便处理超时连接，不会空转
-            int timeout = timer_.nextTimeout();
-            int n = epoller_.wait(timeout);
-
-            // 先清理超时连接
-            timer_.tick();
+            int n = epoller_.wait(-1);
 
             // 处理所有就绪事件
             for (int i = 0; i < n; i++) {
@@ -98,15 +92,25 @@ private:
 
             // 注册到 epoll 监听可读事件（ET 模式）
             epoller_.addFd(connfd, EPOLLIN | EPOLLET | EPOLLRDHUP);
-
-            // 注册定时器，超时自动关闭
-            timer_.add(connfd, TIMEOUT_MS, [this](int fd) {
-                LOG_WARN("Connection timeout, closing fd=%d", fd);
-                closeConnection(fd);
-            });
-
-            LOG_INFO("New connection accepted, fd=%d", connfd);
         }
+    }
+
+    bool writeAll(int fd, const char* data, size_t len) {
+        size_t sent = 0;
+        while (sent < len) {
+            ssize_t n = send(fd, data + sent, len - sent, MSG_NOSIGNAL);
+            if (n > 0) {
+                sent += static_cast<size_t>(n);
+                continue;
+            }
+            if (n < 0 && (errno == EINTR)) continue;
+            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+                // 非阻塞写缓冲已满，当前实现直接失败交给上层关闭连接。
+                return false;
+            }
+            return false;
+        }
+        return true;
     }
 
     // 处理 HTTP 请求（在线程池中执行）
@@ -141,24 +145,22 @@ private:
         // 解析 HTTP 请求
         HttpRequest req;
         if (!req.parse(rawData)) {
-            LOG_WARN("Bad HTTP request on fd=%d", fd);
             std::string resp = HttpResponse(400, "<h1>400 Bad Request</h1>").toString();
-            write(fd, resp.c_str(), resp.size());
+            writeAll(fd, resp.c_str(), resp.size());
             closeConnection(fd);
             return;
         }
-
-        LOG_INFO("[%s] %s (fd=%d)", req.method().c_str(), req.path().c_str(), fd);
 
         // 构造并发送响应
         bool keepAlive = req.isKeepAlive();
         HttpResponse resp = HttpResponse::fromFile(req.path(), keepAlive);
         std::string respStr = resp.toString();
-        write(fd, respStr.c_str(), respStr.size());
+        if (!writeAll(fd, respStr.c_str(), respStr.size())) {
+            closeConnection(fd);
+            return;
+        }
 
         if (keepAlive) {
-            // keep-alive：刷新定时器，继续监听这个连接
-            timer_.refresh(fd, TIMEOUT_MS);
             epoller_.addFd(fd, EPOLLIN | EPOLLET | EPOLLRDHUP);
         } else {
             closeConnection(fd);
@@ -168,14 +170,11 @@ private:
     // 关闭连接：从 epoll 移除，关闭 fd，清理定时器
     void closeConnection(int fd) {
         epoller_.delFd(fd);
-        timer_.remove(fd);
         close(fd);
-        LOG_INFO("Connection closed, fd=%d", fd);
     }
 
     int         port_;
     Socket      listenSocket_;
     ThreadPool  pool_;
     Epoller     epoller_;
-    TimerHeap   timer_;
 };

@@ -23,6 +23,8 @@ unordered_map
 -
 sstream
 -
+algorithm
+-
 
 /home/s/http-server/src/http_response.h
 string
@@ -32,6 +34,8 @@ unordered_map
 fstream
 -
 sstream
+-
+mutex
 -
 
 /home/s/http-server/src/log.h
@@ -84,6 +88,8 @@ unistd.h
 cstring
 -
 unordered_map
+-
+sys/socket.h
 -
 
 /home/s/http-server/src/socket.h

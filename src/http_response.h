@@ -3,6 +3,7 @@
 #include <unordered_map>
 #include <fstream>
 #include <sstream>
+#include <mutex>
 
 // ============================================================
 // HttpResponse：构造 HTTP/1.1 响应报文
@@ -58,6 +59,19 @@ public:
         if (urlPath == "/" || urlPath.empty())
             filePath = "resources/index.html";
 
+        // 简单静态缓存：高并发场景避免每次请求读磁盘。
+        static std::unordered_map<std::string, std::string> bodyCache;
+        static std::unordered_map<std::string, std::string> typeCache;
+        static std::mutex cacheMutex;
+
+        {
+            std::lock_guard<std::mutex> lock(cacheMutex);
+            auto itBody = bodyCache.find(filePath);
+            if (itBody != bodyCache.end()) {
+                return HttpResponse(200, itBody->second, typeCache[filePath], keepAlive);
+            }
+        }
+
         std::ifstream file(filePath, std::ios::binary);
         if (!file.is_open())
         {
@@ -72,6 +86,11 @@ public:
 
         // 根据文件扩展名设置 Content-Type
         std::string contentType = guessContentType(filePath);
+        {
+            std::lock_guard<std::mutex> lock(cacheMutex);
+            bodyCache[filePath] = content;
+            typeCache[filePath] = contentType;
+        }
         return HttpResponse(200, content, contentType, keepAlive);
     }
 
